@@ -22,6 +22,7 @@ import {
   Check,
 } from "lucide-react";
 import { Arena } from "./Arena";
+import { sound, setVolume } from "./audio";
 import { Board, Die } from "./Board";
 import { initial } from "./game";
 import { Portrait } from "./Portrait";
@@ -93,6 +94,7 @@ function App({ data, failed }: { data: Profile; failed: boolean }) {
   }, [profile]);
   function config(o: Partial<typeof defaults>) {
     const next = { ...prefs, ...o };
+    setVolume(next);
     settings(next);
     try {
       localStorage.setItem("trainerPrefs", JSON.stringify(next));
@@ -649,6 +651,43 @@ function App({ data, failed }: { data: Profile; failed: boolean }) {
                     onChange={(e) => config({ sound: e.target.checked })}
                   />
                 </label>
+                <label>
+                  Volume · {prefs.volume} %
+                  <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="5"
+                    disabled={!prefs.sound}
+                    value={prefs.volume}
+                    onChange={(e) => config({ volume: Number(e.target.value) })}
+                  />
+                </label>
+                <div
+                  className="row flex-wrap"
+                  aria-label="Écouter les effets sonores"
+                >
+                  {(
+                    ["move", "capture", "dice", "off", "win", "end"] as const
+                  ).map((id, i) => (
+                    <button
+                      key={id}
+                      disabled={!prefs.sound || !prefs.volume}
+                      onClick={() => sound(id, prefs)}
+                    >
+                      {
+                        [
+                          "Pion",
+                          "Capture",
+                          "Dés",
+                          "Sortie",
+                          "Victoire",
+                          "Défaite",
+                        ][i]
+                      }
+                    </button>
+                  ))}
+                </div>
                 <label>
                   Valider automatiquement le tour
                   <input

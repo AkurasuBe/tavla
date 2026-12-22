@@ -95,7 +95,13 @@ export type Profile = {
   attempts: Attempt[];
   legacy: { win: boolean; date: string }[];
 };
-export const defaults = { sound: true, speed: 1, auto: false, target: 1 };
+export const defaults = {
+  sound: true,
+  volume: 65,
+  speed: 1,
+  auto: false,
+  target: 1,
+};
 export function preferences() {
   try {
     return {

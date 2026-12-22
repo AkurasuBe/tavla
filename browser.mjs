@@ -191,6 +191,26 @@ try {
       name,
     );
   }
+  for (const effect of [
+    "Pion",
+    "Capture",
+    "Dés",
+    "Sortie",
+    "Victoire",
+    "Défaite",
+  ])
+    await click(effect);
+  await page.getByRole("slider").press("ArrowLeft");
+  assert.equal(
+    await page.evaluate(() => JSON.parse(localStorage.trainerPrefs).volume),
+    60,
+  );
+  await page.getByRole("checkbox", { name: "Effets sonores" }).uncheck();
+  assert.ok(
+    await page
+      .getByRole("button", { name: "Capture", exact: true })
+      .isDisabled(),
+  );
   assert.deepEqual(errors, []);
   console.log("Parcours OK");
 } finally {

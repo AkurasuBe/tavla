@@ -116,7 +116,7 @@ export function Arena({
     tell("");
   }
   function roll() {
-    if (prefs.sound) sound(true, prefs.speed);
+    sound("dice", prefs);
     let r = dice();
     if (!g.log.length) while (r.length === 4) r = dice();
     spin(true);
@@ -144,7 +144,7 @@ export function Arena({
     return () => worker.terminate();
   }, [key, s, coach, auto, editing, win, r.length]);
   function move(x: Move) {
-    if (prefs.sound) sound();
+    sound(x.b < 0 ? "off" : p[x.b] === -s ? "capture" : "move", prefs);
     update({ m: [...m, x] });
   }
   function validate() {
@@ -160,6 +160,7 @@ export function Arena({
       return;
     }
     const q = commit({ ...g, seconds: g.seconds + ticks.current }, rating);
+    if (q.win) sound(local || s === 1 ? "win" : "end", prefs);
     ticks.current = 0;
     plan.current = [];
     save(q);
