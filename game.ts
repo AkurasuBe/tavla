@@ -94,7 +94,8 @@ export function risk(p: number[], s: number, i: number) {
   return count / 36;
 }
 export function features(p: number[], s: number) {
-  let blocks = 0,
+  let anchors = 0,
+    blocks = 0,
     run = 0,
     wall = 0,
     home = 0,
@@ -108,6 +109,7 @@ export function features(p: number[], s: number) {
     if (n > 0) far = i;
     if (n >= 2) {
       blocks++;
+      if (i >= 19) anchors++;
       if (i <= 6) home++;
       wall += run++;
       waste += Math.max(0, n - 3);
@@ -121,11 +123,12 @@ export function features(p: number[], s: number) {
       }
     }
   }
-  return { blocks, home, wall, danger, worst, spot, waste, far };
+  return { anchors, blocks, home, wall, danger, worst, spot, waste, far };
 }
 export function score(p: number[], s: number) {
   const win = result(p, s);
   if (win) return 10000 * win;
+  if (result(p, -s)) return -10000 * result(p, -s);
   const a = features(p, s),
     b = features(p, -s);
   const lead = pips(p, -s) - pips(p, s);
@@ -133,6 +136,7 @@ export function score(p: number[], s: number) {
     return lead + off(p, s) * 3 - a.waste * 0.65 - a.far * 0.6;
   return (
     lead +
+    3 * (a.anchors - b.anchors) +
     4 * (a.blocks - b.blocks) +
     2 * (a.wall - b.wall) +
     2 * (a.home - b.home) +

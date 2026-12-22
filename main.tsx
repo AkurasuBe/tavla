@@ -1,702 +1,701 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Bot,
-  UserRound,
-  ChartNoAxesColumn,
-  Plus,
-  Volume2,
-  VolumeX,
-  ArrowDownUp,
+  House,
   Dices,
-  Undo2,
-  Check,
-  Lightbulb,
+  Users,
   GraduationCap,
-  History,
-  X,
-  ChevronLeft,
+  Puzzle,
+  ChartSpline,
+  ChartNoAxesColumn,
+  Settings,
   ChevronRight,
-  Settings2,
   Trophy,
-  Route,
+  Menu,
+  X,
+  Play,
+  ArrowRight,
+  Flame,
+  Target,
+  Medal,
+  CalendarDays,
+  Check,
 } from "lucide-react";
-import { Board, Die } from "./Board.tsx";
+import { Arena } from "./Arena";
+import { Board, Die } from "./Board";
+import { initial } from "./game";
+import { Portrait } from "./Portrait";
+import { Review, Graph, cause, errors } from "./Review";
+import { bots, level, grade } from "./engine";
+import { library } from "./library";
+import { topics } from "./puzzles";
 import {
-  initial,
-  dice,
-  lines,
-  rank,
-  choose,
-  notation,
-  feedback,
-  reason,
-  play,
-  result,
-  score,
-  pips,
-  bar,
-  type Move,
-} from "./game.ts";
+  restore,
+  migrate,
+  persist,
+  preferences,
+  stats,
+  defaults,
+  decisions,
+  ladder,
+  fresh,
+  today,
+  finished,
+  type Game,
+  type Profile,
+} from "./model";
 import "./style.css";
-
-const modes = ["Entraînement", "Ordinateur", "Deux joueurs"],
-  levels = ["Débutant", "Intermédiaire", "Avancé", "Expert"];
-type Turn = {
-  p: number[];
-  s: number;
-  r: number[];
-  m: Move[];
-  best: Move[];
-  loss: number;
-  tip: string;
-};
-const fresh = (mode = 0, level = 1, match = [0, 0]) => ({
-  mode,
-  level,
-  match,
-  p: initial() as number[],
-  s: 1,
-  r: [] as number[],
-  m: [] as Move[],
-  log: [] as Turn[],
-  win: 0,
-  coach: mode === 0,
-});
-type Game = ReturnType<typeof fresh>;
-type Data = {
-  g: Game;
-  sound: boolean;
-  stats: { level: number; win: boolean; date: string }[];
-};
-function restore(): Data {
-  try {
-    const x = localStorage.getItem("tavla5");
-    if (x) return JSON.parse(x);
-  } catch {}
-  return { g: fresh(), sound: true, stats: [] };
-}
-let ctx: AudioContext;
-function rollSound(audio: AudioContext) {
-  const rate = audio.sampleRate;
-  const buffer = audio.createBuffer(2, Math.ceil(rate * 0.8), rate);
-  const left = buffer.getChannelData(0);
-  const right = buffer.getChannelData(1);
-  // The two landing sequences follow the bounce keyframes in style.css.
-  for (const [duration, pan] of [[0.59, -0.22], [0.655, 0.22]]) {
-    for (const [phase, force] of [[0.07, 0.24], [0.48, 1], [0.83, 0.54], [1, 0.23]]) {
-      const start = Math.round((phase * duration + Math.random() * 0.008) * rate);
-      const pitch = 0.93 + Math.random() * 0.14;
-      const gain = force * (0.85 + Math.random() * 0.15);
-      let noise = 0;
-      for (let i = 0; i < rate * 0.11; i++) {
-        const t = i / rate;
-        const angle = 2 * Math.PI * t;
-        noise += 0.42 * (Math.random() * 2 - 1 - noise);
-        const click = (0.47 * noise + 0.13 * Math.sin(angle * 2180 * pitch)) *
-          Math.exp(-t * 440);
-        const wood = 0.14 * Math.sin(angle * 243) * Math.exp(-t * 65)
-          + 0.19 * Math.sin(angle * 468 * pitch) * Math.exp(-t * 103)
-          + 0.12 * Math.sin(angle * 827 * pitch) * Math.exp(-t * 167);
-        const sample = gain * (click + wood) * Math.min(1, t * 4600);
-        left[start + i] += sample * (1 - pan);
-        right[start + i] += sample * (1 + pan);
-      }
-    }
-  }
-  const source = audio.createBufferSource();
-  source.buffer = buffer;
-  source.connect(audio.destination);
-  source.start();
-}
-function sound(roll = false) {
-  try {
-    ctx ??= new AudioContext();
-    void ctx.resume();
-    if (roll) return rollSound(ctx);
-    for (const dt of [0, 0.045]) {
-      const b = ctx.createBuffer(
-          1,
-          Math.floor(ctx.sampleRate * 0.09),
-          ctx.sampleRate,
-        ),
-        a = b.getChannelData(0);
-      const f = 540;
-      for (let i = 0; i < a.length; i++) {
-        const t = i / b.sampleRate;
-        a[i] =
-          (0.35 * (Math.random() - 0.5) +
-            0.28 * Math.sin(6.28 * f * t) +
-            0.18 * Math.sin(10 * f * t)) *
-          Math.exp(-t * 74);
-      }
-      const src = ctx.createBufferSource();
-      src.buffer = b;
-      src.connect(ctx.destination);
-      src.start(ctx.currentTime + dt);
-    }
-  } catch {}
-}
-const after = (p: number[], s: number, m: Move[]) =>
-  m.reduce((q, x) => play(q, s, x), p);
-const remaining = (r: number[], m: Move[]) => {
-  const a = r.slice();
-  for (const x of m) a.splice(a.indexOf(x.d), 1);
-  return a;
-};
-function App() {
-  const [data, save] = useState(restore),
-    { g, stats } = data;
-  const [modal, open] = useState(""),
-    [mode, setMode] = useState(g.mode),
-    [level, setLevel] = useState(g.level);
-  const [flip, rotate] = useState(false),
-    [sel, select] = useState<number | null>(null),
-    [hint, show] = useState(false),
-    [rolling, spin] = useState(false);
-  const [review, seek] = useState(-1),
-    [compare, swap] = useState(false),
-    [error, warn] = useState(false);
-  const reviewing = review >= 0,
-    t = reviewing ? g.log[review] : null;
-  const { s, r, m } = t ?? g,
-    base = t?.p ?? g.p;
-  const p = after(base, s, reviewing ? [] : m),
-    left = reviewing ? r : remaining(r, m);
-  const local = g.mode === 2,
-    auto = !local && s < 0 && !reviewing && !g.win;
-  const active = !auto && !rolling && !g.win && !reviewing && !modal;
-  const legal =
-    active && left.length
-      ? lines(p, s, left).flatMap((l) => l.m.slice(0, 1))
-      : [];
-  const best = hint && legal.length ? rank(p, s, left)[0] : null;
-  const arrows = t ? (compare ? t.best : t.m) : (best?.m ?? []);
-  const opp = local ? "Joueur 2" : "Ordinateur",
-    me = local ? "Joueur 1" : "Vous";
-  const name = (v: number) => (v === 1 ? me : opp);
-  const last = g.log.at(-1),
-    done = !!r.length && !legal.length && !auto && !rolling;
-  const proposed = done && g.coach && active ? rank(base, s, r)[0] : null;
-  const tip = t
-    ? t.tip
-    : best
-      ? notation(best.m, s) + " · " + reason(p, best.p, s)
-      : auto
-        ? "Observation du jeu adverse…"
-        : rolling
-          ? "Lancer en cours…"
-          : !r.length
-            ? "Lancez les dés pour commencer votre tour."
-            : !m.length && done
-              ? "Aucun déplacement possible. Validez pour passer."
-              : proposed
-                ? feedback(p, proposed.p, s) +
-                  (proposed.v > score(p, s) + 0.01
-                    ? " Essayez " +
-                      notation(proposed.m, s) +
-                      ". " +
-                      reason(base, proposed.p, s)
-                    : "")
-                : p[bar(s)]
-                  ? "Rentrez d’abord vos pions depuis la barre."
-                  : sel !== null
-                    ? "Choisissez une destination verte. Le cercle central en bordure sert à sortir."
-                    : "Sélectionnez un pion ou demandez le meilleur coup.";
-  function update(ch: Partial<Game>) {
-    save((d) => ({ ...d, g: { ...d.g, ...ch } }));
-    select(null);
-    show(false);
-  }
+import "./trainer.css";
+const pages = [
+  "Accueil",
+  "Jouer",
+  "Bots",
+  "Entraînement",
+  "Exercices",
+  "Analyse",
+  "Statistiques",
+  "Paramètres",
+];
+const icons = [
+  House,
+  Dices,
+  Users,
+  GraduationCap,
+  Puzzle,
+  ChartSpline,
+  ChartNoAxesColumn,
+  Settings,
+];
+const dayId = () => Math.floor(Date.parse(today()) / 86400000) % library.length;
+function App({ data, failed }: { data: Profile; failed: boolean }) {
+  const [profile, store] = useState(data),
+    [prefs, settings] = useState(preferences),
+    [failure, fail] = useState(failed);
+  const [page, go] = useState(0),
+    [drawer, expand] = useState(false),
+    [playing, enter] = useState(false),
+    [pending, ask] = useState<Game | null>(null);
+  const [study, setStudy] = useState<Game | null>(null),
+    [quiz, setQuiz] = useState<number | null>(null),
+    [archive, look] = useState<Game | null>(null),
+    [index, set] = useState(0),
+    [topic, filter] = useState(-1),
+    [coachBot, pick] = useState(3);
+  const { current, history, attempts } = profile;
+  const { games, trend, rating, total, wins, record, rate, streak } =
+    stats(profile);
+  const points = attempts.reduce((n, a) => n + a.points, 0),
+    series = attempts.findIndex((a) => !a.ok);
+  const solved = new Set(attempts.filter((a) => a.ok).map((a) => a.id));
+  const daily = dayId();
   useEffect(() => {
+    persist(profile).catch(() => fail(true));
+  }, [profile]);
+  function config(o: Partial<typeof defaults>) {
+    const next = { ...prefs, ...o };
+    settings(next);
     try {
-      localStorage.setItem("tavla5", JSON.stringify(data));
+      localStorage.setItem("trainerPrefs", JSON.stringify(next));
     } catch {
-      warn(true);
+      fail(true);
     }
-  }, [data]);
-  function roll() {
-    if (data.sound) sound(true);
-    spin(true);
-    // Opening contest, one die each. The winner plays the two distinct dice.
-    let r = dice();
-    if (!g.log.length) while (r.length === 4) r = dice();
-    update({ r, s: g.log.length ? s : r[0] > r[1] ? 1 : -1 });
-    setTimeout(() => spin(false), 670);
   }
-  function commit() {
-    const b = rank(base, s, r)[0],
-      win = result(p, s);
-    const loss = Math.max(0, b.v - score(p, s));
-    const turn = {
-      p: base,
-      s,
-      r,
-      m,
-      best: b.m,
-      loss,
-      tip: feedback(p, b.p, s) + " " + reason(base, b.p, s),
-    };
-    const match = g.match.slice();
-    match[s === 1 ? 0 : 1] += win;
-    const next = {
-      ...g,
-      match,
-      p,
-      log: [...g.log, turn],
-      win,
-      s: win ? s : -s,
-      r: [],
-      m: [],
-    };
-    const record = {
-      level: g.level,
-      date: new Date().toLocaleDateString("fr-FR"),
-      win: s === 1,
-    };
-    save({
-      ...data,
-      g: next,
-      stats: win && !local ? [record, ...stats] : stats,
+  function navigate(i: number) {
+    go(i);
+    enter(false);
+    expand(false);
+    look(null);
+    setStudy(null);
+    setQuiz(null);
+    window.scrollTo(0, 0);
+  }
+  function resume() {
+    navigate(1);
+    enter(true);
+  }
+  function start(g: Game, confirm = false) {
+    if (
+      !confirm &&
+      current &&
+      !finished(current) &&
+      (current.log.length || current.r.length || current.match.some(Boolean))
+    )
+      return ask(g);
+    ask(null);
+    store({ ...profile, current: g });
+    resume();
+  }
+  const quick = () =>
+    start(fresh(Math.max(0, Math.min(9, Math.round((rating - 400) / 200)))));
+  function review(g: Game) {
+    navigate(5);
+    look(g);
+    set(0);
+  }
+  function exercise(id: number) {
+    navigate(4);
+    setQuiz(id);
+    setStudy({ ...fresh(-1), p: library[id].p, r: library[id].r });
+  }
+  function attempt(ok: boolean) {
+    if (quiz === null) return;
+    store({
+      ...profile,
+      attempts: [
+        {
+          id: quiz,
+          ok,
+          day: today(),
+          points: ok && !solved.has(quiz) ? 10 + 5 * Math.floor(quiz / 12) : 0,
+        },
+        ...attempts,
+      ],
     });
-    select(null);
-    show(false);
   }
-  useEffect(() => {
-    if (!auto || rolling || modal) return;
-    const id = setTimeout(
-      () => {
-        if (!r.length) return roll();
-        const move = choose(p, s, left, g.level).m[0];
-        if (!move) return commit();
-        if (data.sound) sound();
-        update({ m: [...m, move] });
-      },
-      r.length ? 550 : 760,
-    );
-    return () => clearTimeout(id);
-  }, [data, rolling, modal, review]);
-  function click(i: number) {
-    if (!active) return;
-    const mv = legal.find((x) => x.a === sel && x.b === i);
-    if (mv) {
-      if (data.sound) sound();
-      update({ m: [...m, mv] });
-    } else select(legal.some((x) => x.a === i) ? i : null);
-  }
-  function start(next = false) {
-    update(
-      next
-        ? { ...fresh(g.mode, g.level, g.match), coach: g.coach }
-        : fresh(mode, level),
-    );
-    seek(-1);
-    open("");
-    spin(false);
-  }
-  function newGame() {
-    setMode(g.mode);
-    setLevel(g.level);
-    open("Nouvelle partie");
-  }
-  function player(v: number) {
-    const turn = s === v;
-    return (
-      <div className="player flex items-center gap-3">
-        <span className={"avatar " + (turn ? "current" : "")}>
-          {v < 0 && !local ? <Bot /> : <UserRound />}
-        </span>
-        <b>{name(v)}</b>
-        <span className={"stone " + (v > 0 ? "ivory" : "")} />
-        {v < 0 && !local && <small>{levels[g.level]}</small>}
-        {turn && (
-          <span className="tag">
-            {reviewing
-              ? "Au trait"
-              : g.win
-                ? "Victoire"
-                : auto
-                  ? "En jeu"
-                  : local
-                    ? "À jouer"
-                    : "À vous"}
+  const control = (
+    <div className="row targets">
+      {[1, 3, 5, 7, 9].map((n) => (
+        <button
+          key={n}
+          className={prefs.target === n ? "chosen" : ""}
+          onClick={() => config({ target: n })}
+        >
+          {n}
+        </button>
+      ))}
+      <small>points</small>
+    </div>
+  );
+  const arena = { prefs, config, rating };
+  const recent = (list: Game[]) => (
+    <div className="records">
+      {!list.length && <p>Vos manches terminées apparaîtront ici.</p>}
+      {list.map((g, i) => (
+        <button key={i} onClick={() => review(g)}>
+          {g.bot >= 0 ? <Portrait id={g.bot} /> : <Users />}
+          <span>
+            {g.bot < 0 ? "Duel local" : bots[g.bot][0]}
+            <small>
+              {g.date}
+              {g.help ? " · Assistée" : ""}
+            </small>
           </span>
+          <b className="ml-auto">{g.match.join(" – ")}</b>
+          <span className={g.s === 1 ? "green" : "muted"}>
+            {g.bot < 0
+              ? g.s === 1
+                ? "Ivoire"
+                : "Noir"
+              : g.s === 1
+                ? "Victoire"
+                : "Défaite"}
+            {g.win === 2 ? " · Mars" : ""}
+          </span>
+          <ChevronRight />
+        </button>
+      ))}
+    </div>
+  );
+  const metrics = (
+    <div className="metrics">
+      {[
+        [Medal, "Niveau estimé", rating + " · " + ladder(rating)],
+        [Target, "Victoires", rate],
+        [Flame, "Série en cours", streak],
+      ].map(([Icon, label, v]: any) => (
+        <div key={label}>
+          <Icon />
+          <small>{label}</small>
+          <b>{v}</b>
+        </div>
+      ))}
+    </div>
+  );
+  const progress = (
+    <div className="card">
+      <h3>
+        <ChartSpline />
+        Progression{" "}
+        <small className="ml-auto">Record · {Math.max(...trend)}</small>
+      </h3>
+      <Graph values={trend} />
+      <small>
+        {trend.length - 1} match(s) classé(s) · Niveau interne, départ à 800
+      </small>
+    </div>
+  );
+  const exerciseInfo = (
+    <div className="metrics">
+      <div>
+        <small>Score exercices</small>
+        <b>{points}</b>
+      </div>
+      <div>
+        <small>Réussis</small>
+        <b>{solved.size}/35</b>
+      </div>
+      <div>
+        <small>Série</small>
+        <b>{series < 0 ? attempts.length : series}</b>
+      </div>
+    </div>
+  );
+  const dailyCard = (
+    <div className="card daily">
+      <h3>
+        <CalendarDays />
+        Exercice du jour
+      </h3>
+      <div className="row">
+        {library[daily].r.slice(0, 2).map((n, i) => (
+          <Die n={n} key={i} />
+        ))}
+        <b>{topics[library[daily].topic]}</b>
+      </div>
+      <small>
+        {attempts.some((a) => a.day === today() && a.id === daily && a.ok)
+          ? "Réussi aujourd’hui"
+          : "Trouvez le meilleur jeu des Ivoires."}
+      </small>
+      <button className="wide new" onClick={() => exercise(daily)}>
+        Résoudre <ArrowRight />
+      </button>
+    </div>
+  );
+  const resumeButton = current && (
+    <button onClick={resume}>
+      {current.win ? "Voir le résultat" : "Reprendre la partie"}
+      <ChevronRight />
+    </button>
+  );
+  const opponents = bots.map(([name, style, quote], i) => {
+    const all = games.filter((g) => g.bot === i),
+      won = all.filter((g) => g.s === 1).length;
+    return (
+      <div key={name} className="card opponent">
+        <div className="row">
+          <Portrait id={i} />
+          <div>
+            <h3>
+              {name} {won > 0 && <Trophy />}
+            </h3>
+            <small>
+              {level(i)} · {style}
+            </small>
+          </div>
+        </div>
+        {page === 2 && <p>« {quote} »</p>}
+        <small>
+          {won} victoire(s) sur {all.length} manches
+        </small>
+        {page === 2 && (
+          <button
+            className="wide"
+            onClick={() => start(fresh(i, prefs.target))}
+          >
+            Défier {name}
+          </button>
         )}
-        <span className="ml-auto flex items-center gap-2 muted">
-          <Route size={16} /> <strong>{pips(p, v)}</strong> pips
-        </span>
       </div>
     );
-  }
-  function history(all = false) {
-    return (
-      <>
-        <h3>
-          <History />
-          Historique des coups
-        </h3>
-        {all && <p>Chaque joueur avance de 24 vers 1. S indique une sortie.</p>}
-        {!last ? (
-          <p className="empty">Aucun coup joué</p>
-        ) : (
-          <div className="moves">
-            {g.log.slice(all ? 0 : -3).map((l, k) => {
-              const j = all ? k : g.log.length - Math.min(3, g.log.length) + k;
-              return (
-                <button
-                  key={j}
-                  className={j === review ? "chosen" : ""}
-                  disabled={!g.win}
-                  onClick={() => {
-                    seek(j);
-                    swap(false);
-                  }}
-                >
-                  <small>{j + 1}.</small>
-                  <span className={"stone " + (l.s > 0 ? "ivory" : "")} />
-                  <strong>{l.r.slice(0, 2).join("·")}</strong>
-                  {notation(l.m, l.s)}
-                </button>
-              );
-            })}
-          </div>
-        )}
-        {!all && last && (
-          <button className="link" onClick={() => open("Historique")}>
-            Voir tout
-          </button>
-        )}
-      </>
-    );
-  }
-  const wins = stats.filter((x) => x.win).length;
-  const mistakes = g.log
-    .map((l, i) => ({ ...l, i }))
-    .filter((l) => (local || l.s === 1) && l.loss > 0.01)
-    .sort((a, b) => b.loss - a.loss)
-    .slice(0, 4);
-  return (
+  });
+  const turns = games.flatMap(decisions).filter((t) => grade(t.loss) >= 3);
+  const rolls = games.flatMap((g) =>
+    g.log.filter((t) => t.s === 1).flatMap((t) => t.r.slice(0, 2)),
+  );
+  const seconds =
+    history.reduce((a, g) => a + g.seconds, 0) +
+    (current && !current.win ? current.seconds : 0);
+  const menu = (
     <>
-      <header>
-        <nav className="flex items-center gap-3">
-          <div className="logo">
-            <Dices size={30} />
-          </div>
-          <strong className="brand">Tavla</strong>
+      <div className="logoRow">
+        <Dices />
+        <b>
+          Tavla <span>Trainer</span>
+        </b>
+      </div>
+      {pages.map((l, i) => {
+        const Icon = icons[i];
+        return (
           <button
-            className="ml-auto stats"
-            onClick={() => open("Statistiques")}
+            key={i}
+            className={page === i ? "on" : ""}
+            onClick={() => navigate(i)}
           >
-            <ChartNoAxesColumn /> <span>Statistiques</span>
+            <Icon />
+            {l}
           </button>
-          <button className="new" onClick={newGame}>
-            <Plus />
-            Nouvelle partie
-          </button>
-        </nav>
-      </header>
-      <main>
-        <section>
-          {player(flip ? 1 : -1)}
-          <Board
-            {...{ p, s, flip, sel, legal, rolling, left, click }}
-            moves={reviewing ? [] : m}
-            hint={arrows}
-            roll={r}
+        );
+      })}
+    </>
+  );
+  return (
+    <div className="shell">
+      <div className="mobilebar">
+        <button onClick={() => expand(!drawer)} aria-label="Menu">
+          {drawer ? <X /> : <Menu />}
+        </button>
+        <b>Tavla Trainer</b>
+      </div>
+      {drawer && <div className="shade" onClick={() => expand(false)} />}
+      <nav className={drawer ? "rail open" : "rail"}>{menu}</nav>
+      <div className={"space " + (playing || study ? "full" : "")}>
+        {failure && (
+          <p className="warn">
+            Enregistrement local indisponible. Gardez cette fenêtre ouverte.
+          </p>
+        )}
+        {playing && current ? (
+          <Arena
+            {...arena}
+            g={current}
+            save={(q) =>
+              store({
+                ...profile,
+                current: q,
+                history: q.win && !current.win ? [q, ...history] : history,
+              })
+            }
+            review={() => review(current)}
+            exit={() => navigate(1)}
           />
-          {player(flip ? -1 : 1)}
-        </section>
-        <aside>
-          <div className="pad">
-            <div className="flex items-center gap-2">
-              <h2>{reviewing ? "Analyse" : modes[g.mode]}</h2>
-              <button
-                className="icon ml-auto"
-                title="Retourner le plateau"
-                onClick={() => rotate(!flip)}
-              >
-                <ArrowDownUp />
-              </button>
-              <button
-                className="icon"
-                title={data.sound ? "Couper le son" : "Activer le son"}
-                onClick={() => save({ ...data, sound: !data.sound })}
-              >
-                {data.sound ? <Volume2 /> : <VolumeX />}
-              </button>
+        ) : study ? (
+          <Arena
+            key={quiz ?? "libre"}
+            {...arena}
+            study={quiz === null}
+            g={study}
+            save={setStudy}
+            exit={() => {
+              setStudy(null);
+              setQuiz(null);
+            }}
+            review={() => {}}
+            puzzle={quiz ?? undefined}
+            attempt={attempt}
+            next={() => exercise((quiz! + 1) % 35)}
+          />
+        ) : archive ? (
+          <Review
+            g={archive}
+            index={index}
+            set={set}
+            replay={setStudy}
+            back={() => look(null)}
+          />
+        ) : (
+          <>
+            <div className="row between heading">
+              <h1>{pages[page]}</h1>
+              {page !== 0 && page !== 1 && resumeButton}
             </div>
-            <div className="score flex items-center justify-between">
-              <span>
-                <i className="stone ivory" />
-                <span className="detail">
-                  {me}
-                  <small>{pips(p, 1)} pips</small>
-                </span>
-              </span>
-              <b>
-                {g.match[0]} <em>–</em> {g.match[1]}
-              </b>
-              <span>
-                <span className="detail right">
-                  {opp}
-                  <small>
-                    {local ? "" : levels[g.level] + " · "}
-                    {pips(p, -1)} pips
-                  </small>
-                </span>
-                <i className="stone" />
-              </span>
-            </div>
-            {t ? (
+            {page === 0 && (
               <>
-                <div className="flex justify-between items-center">
-                  <button onClick={() => seek(review - 1)} disabled={!review}>
-                    <ChevronLeft />
-                  </button>
-                  Tour {review + 1} / {g.log.length} · {r.slice(0, 2).join("·")}
-                  <button
-                    disabled={review === g.log.length - 1}
-                    onClick={() => seek(review + 1)}
-                  >
-                    <ChevronRight />
-                  </button>
+                <div className="hero">
+                  <div>
+                    <h1>À vous de jouer</h1>
+                    <p>Une partie rapide à votre niveau.</p>
+                    <div className="row">
+                      <button className="primary" onClick={quick}>
+                        <Play />
+                        Jouer maintenant
+                      </button>
+                      {resumeButton}
+                    </div>
+                  </div>
+                  <div className="preview" aria-hidden="true">
+                    <Board
+                      p={current?.p ?? initial()}
+                      s={1}
+                      moves={[]}
+                      flip={false}
+                      sel={null}
+                      legal={[]}
+                      hint={[]}
+                      roll={[]}
+                      left={[]}
+                      rolling={false}
+                      click={() => {}}
+                    />
+                  </div>
                 </div>
-                <button
-                  className={"wide " + (!compare ? "chosen" : "")}
-                  onClick={() => swap(false)}
-                >
-                  Joué · {notation(t.m, s)}
-                </button>
-                <button
-                  className={"wide " + (compare ? "chosen" : "")}
-                  onClick={() => swap(true)}
-                >
-                  Conseillé · {notation(t.best, s)}
-                </button>
-                <p>{tip}</p>
-                <button className="wide" onClick={() => seek(-1)}>
-                  Retour au résultat
-                </button>
-              </>
-            ) : g.win ? (
-              <>
-                <h3>
-                  <Trophy />
-                  {s === 1 && !local ? "Vous gagnez" : name(s)} ·{" "}
-                  {g.win === 2 ? "Mars +2" : "Victoire +1"}
-                </h3>
-                <button
-                  className="primary wide"
-                  onClick={() => {
-                    seek(0);
-                    swap(false);
-                  }}
-                >
-                  Analyser la partie
-                </button>
-                <button className="wide" onClick={() => start(true)}>
-                  Manche suivante
-                </button>
-                <h3>Principales erreurs</h3>
-                {mistakes.length ? (
-                  mistakes.map((l) => (
-                    <button
-                      key={l.i}
-                      className="wide"
-                      onClick={() => {
-                        seek(l.i);
-                        swap(true);
-                      }}
-                    >
-                      Tour {l.i + 1} · {notation(l.m, l.s)}
+                {metrics}
+                <div className="split">
+                  {progress}
+                  {dailyCard}
+                </div>
+                <div className="card">
+                  <div className="row between">
+                    <h3>Dernières parties</h3>
+                    <button className="plain" onClick={() => navigate(5)}>
+                      Tout voir <ChevronRight />
                     </button>
-                  ))
-                ) : (
-                  <p>Aucune erreur détectée.</p>
-                )}
-              </>
-            ) : (
-              <>
-                <button
-                  className="wide primary"
-                  disabled={!active || (!!r.length && !done)}
-                  onClick={() => (done ? commit() : roll())}
-                >
-                  {!r.length ? (
-                    <>
-                      <Dices />
-                      {auto ? "Tour adverse" : "Lancer les dés"}
-                    </>
-                  ) : rolling ? (
-                    "Lancer…"
-                  ) : done ? (
-                    <>
-                      <Check />
-                      Valider le tour{" "}
-                      {r.slice(0, 2).map((d, i) => (
-                        <Die key={i} n={d} />
-                      ))}
-                    </>
-                  ) : (
-                    <>
-                      {r.map((d, i) => (
-                        <Die
-                          key={i}
-                          n={d}
-                          used={
-                            left.filter((x) => x === d).length <=
-                            r.slice(0, i).filter((x) => x === d).length
-                          }
-                        />
-                      ))}
-                      {auto ? "Tour adverse" : "À jouer"}
-                    </>
-                  )}
-                </button>
-                <div className="grid grid-cols-2 gap-2 mt-3">
-                  <button
-                    disabled={!active || !m.length}
-                    onClick={() => update({ m: m.slice(0, -1) })}
-                  >
-                    <Undo2 />
-                    Annuler
-                  </button>
-                  <button
-                    className={hint ? "chosen" : ""}
-                    disabled={!legal.length}
-                    onClick={() => {
-                      show(!hint);
-                      select(null);
-                    }}
-                  >
-                    <Lightbulb />
-                    Meilleur coup
-                  </button>
+                  </div>
+                  {recent(history.slice(0, 4))}
                 </div>
               </>
             )}
-          </div>
-          {!g.win && (
-            <div className="pad coach">
-              <h3>
-                <GraduationCap />
-                Coach
-                <button
-                  role="switch"
-                  aria-checked={g.coach}
-                  aria-label="Coach"
-                  onClick={() =>
-                    save({ ...data, g: { ...g, coach: !g.coach } })
-                  }
-                  className="switch ml-auto"
-                >
-                  <i />
+            {page === 1 && (
+              <div className="card menuList">
+                {resumeButton}
+                <button className="primary" onClick={quick}>
+                  <Dices />
+                  Partie rapide · 1 point
                 </button>
-              </h3>
-              {(g.coach || best) && <p aria-live="polite">{tip}</p>}
-            </div>
-          )}
-          <div className="pad history">{history(reviewing)}</div>
-          {error && <p>Sauvegarde locale indisponible.</p>}
-        </aside>
-      </main>
-      {modal && (
-        <div className="overlay" onClick={() => open("")}>
-          <article onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center mb-5">
-              <h2>{modal}</h2>
-              <button
-                className="icon ml-auto"
-                title="Fermer"
-                onClick={() => open("")}
-              >
-                <X />
-              </button>
-            </div>
-            {modal === "Nouvelle partie" ? (
+                <button onClick={() => navigate(2)}>
+                  <Users />
+                  Choisir un bot
+                </button>
+                <button onClick={() => navigate(3)}>
+                  <GraduationCap />
+                  Entraînement avec coach
+                </button>
+                <h3>Duel local</h3>
+                {control}
+                <button onClick={() => start(fresh(-1, prefs.target))}>
+                  Jouer à deux sur cet appareil
+                </button>
+              </div>
+            )}
+            {page === 2 && (
               <>
-                <h3>
-                  <Settings2 />
-                  Mode de jeu
-                </h3>
-                {modes.map((v, i) => (
-                  <button
-                    key={i}
-                    className={"wide " + (mode === i ? "chosen" : "")}
-                    onClick={() => setMode(i)}
+                <p>Objectif du match · niveaux indicatifs</p>
+                {control}
+                <div className="cards">{opponents}</div>
+              </>
+            )}
+            {page === 3 && (
+              <div className="card menuList">
+                <h2>Jouer avec le coach</h2>
+                <p>
+                  Comparez les coups, vérifiez les risques de capture et recevez
+                  un avertissement avant une grosse erreur. Aucun point de
+                  niveau en jeu.
+                </p>
+                <div className="row">
+                  <Portrait id={coachBot} />
+                  <select
+                    aria-label="Adversaire"
+                    value={coachBot}
+                    onChange={(e) => pick(+e.target.value)}
                   >
-                    {v}
-                  </button>
-                ))}
-                {mode !== 2 && (
-                  <>
-                    <h3>Niveau de l’adversaire</h3>
-                    <div className="grid grid-cols-2 gap-2">
-                      {levels.map((v, i) => (
+                    {bots.map(([n, s], i) => (
+                      <option value={i} key={n}>
+                        {n} · {level(i)} · {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {control}
+                <button
+                  className="primary"
+                  onClick={() => start(fresh(coachBot, prefs.target, true))}
+                >
+                  S’entraîner avec {bots[coachBot][0]}
+                </button>
+                <button onClick={() => navigate(4)}>Faire des exercices</button>
+              </div>
+            )}
+            {page === 4 && (
+              <>
+                {exerciseInfo}
+                <div className="split">
+                  {dailyCard}
+                  <div className="card menuList">
+                    <h3>Parcours progressif</h3>
+                    <small>
+                      35 positions classées par nombre de solutions finales
+                      légales. Le premier succès rapporte 10, 15 ou 20 points.
+                    </small>
+                    <button
+                      onClick={() => exercise(Math.floor(Math.random() * 35))}
+                    >
+                      Exercice aléatoire
+                    </button>
+                    <select
+                      aria-label="Catégorie"
+                      value={topic}
+                      onChange={(e) => filter(+e.target.value)}
+                    >
+                      <option value={-1}>Toutes les catégories</option>
+                      {topics.map((l, i) => (
+                        <option key={i} value={i}>
+                          {l}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+                <div className="cards">
+                  {library.map(
+                    (x, i) =>
+                      (topic < 0 || topic === x.topic) && (
                         <button
                           key={i}
-                          className={level === i ? "chosen" : ""}
-                          onClick={() => setLevel(i)}
+                          className="exercise"
+                          onClick={() => exercise(i)}
                         >
-                          {v}
+                          {i + 1}. {topics[x.topic]}
+                          <small>
+                            {
+                              ["Facile", "Moyen", "Difficile"][
+                                Math.floor(i / 12)
+                              ]
+                            }
+                          </small>
+                          {solved.has(i) && <Check />}
                         </button>
-                      ))}
-                    </div>
-                  </>
-                )}
-                <p>
-                  Au premier lancer, le dé de gauche revient aux Ivoires. Le
-                  plus grand commence avec les deux dés. Les égalités sont
-                  relancées.
-                </p>
-                {(g.log.length || g.r.length) > 0 && (
-                  <p>Commencer remplacera le match en cours.</p>
-                )}
-                <button className="wide primary" onClick={() => start()}>
-                  Commencer
-                </button>
-              </>
-            ) : modal === "Historique" ? (
-              history(true)
-            ) : (
-              <>
-                <p>Parties contre l’ordinateur, entraînement inclus.</p>
-                {Object.entries({
-                  "Parties jouées": stats.length,
-                  Victoires: wins,
-                  Défaites: stats.length - wins,
-                  "Taux de victoire":
-                    Math.round((100 * wins) / (stats.length || 1)) + " %",
-                  "Série en cours":
-                    stats.findIndex((x) => !x.win) < 0
-                      ? wins
-                      : stats.findIndex((x) => !x.win),
-                }).map(([k, v]) => (
-                  <p className="flex justify-between" key={k}>
-                    {k}
-                    <b>{v}</b>
-                  </p>
-                ))}
-                <h3>Victoires par niveau</h3>
-                {levels.map((l, i) => (
-                  <p key={i}>
-                    {l} · {stats.filter((x) => x.level === i && x.win).length} /{" "}
-                    {stats.filter((x) => x.level === i).length}
-                  </p>
-                ))}
-                <h3>Dernières parties</h3>
-                {stats.slice(0, 10).map((x, i) => (
-                  <p key={i}>
-                    {x.date} · {levels[x.level]} ·{" "}
-                    {x.win ? "Victoire" : "Défaite"}
-                  </p>
-                ))}
+                      ),
+                  )}
+                </div>
               </>
             )}
+            {page === 5 && (
+              <div className="card menuList">
+                <button
+                  className="primary"
+                  onClick={() => setStudy(fresh(-1, 1, true))}
+                >
+                  Analyse libre d’une position
+                </button>
+                <h2>Manches à revoir</h2>
+                {recent(history)}
+              </div>
+            )}
+            {page === 6 && (
+              <>
+                {metrics}
+                <div className="metrics">
+                  {Object.entries({
+                    "Manches solo": total,
+                    Victoires: wins,
+                    Défaites: total - wins,
+                    "Meilleure série": record,
+                    "Temps de jeu":
+                      Math.floor(seconds / 60) +
+                      " min " +
+                      (seconds % 60) +
+                      " s",
+                  }).map(([k, v]) => (
+                    <div key={k}>
+                      <small>{k}</small>
+                      <b>{v}</b>
+                    </div>
+                  ))}
+                </div>
+                {progress}
+                <div className="split">
+                  <div className="card">
+                    <h3>Vos dés · {rolls.length} valeurs</h3>
+                    {[1, 2, 3, 4, 5, 6].map((n) => (
+                      <div className="row freq" key={n}>
+                        <Die n={n} />
+                        <progress
+                          max={rolls.length || 1}
+                          value={rolls.filter((v) => v === n).length}
+                        />
+                        {rolls.filter((v) => v === n).length}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="card">
+                    <h3>Erreurs fréquentes</h3>
+                    {errors
+                      .map((name, i) => ({
+                        name,
+                        count: turns.filter((t) => cause(t) === i).length,
+                      }))
+                      .sort((a, b) => b.count - a.count)
+                      .map((x) => (
+                        <p key={x.name}>
+                          {x.name} · {x.count}
+                        </p>
+                      ))}
+                  </div>
+                </div>
+                {exerciseInfo}
+                <h2>Résultats par bot</h2>
+                <div className="cards">{opponents}</div>
+                {profile.legacy.length > 0 && (
+                  <p>
+                    {profile.legacy.length} anciennes parties incluses dans le
+                    total solo, sans attribution à un bot.
+                  </p>
+                )}
+                <div className="card">
+                  <h3>Historique</h3>
+                  {recent(history)}
+                </div>
+              </>
+            )}
+            {page === 7 && (
+              <div className="card menuList">
+                <label>
+                  Vitesse des animations
+                  <select
+                    value={prefs.speed}
+                    onChange={(e) => config({ speed: +e.target.value })}
+                  >
+                    <option value={0.65}>Lente</option>
+                    <option value={1}>Normale</option>
+                    <option value={1.6}>Rapide</option>
+                  </select>
+                </label>
+                <label>
+                  Effets sonores
+                  <input
+                    type="checkbox"
+                    checked={prefs.sound}
+                    onChange={(e) => config({ sound: e.target.checked })}
+                  />
+                </label>
+                <label>
+                  Valider automatiquement le tour
+                  <input
+                    type="checkbox"
+                    checked={prefs.auto}
+                    onChange={(e) => config({ auto: e.target.checked })}
+                  />
+                </label>
+                <h3>Objectif par défaut</h3>
+                {control}
+                <small>
+                  Les parties sont enregistrées sur cet appareil. Pour jouer
+                  hors ligne, installez l’application depuis le menu de votre
+                  navigateur après avoir ouvert la version publiée.
+                </small>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {pending && (
+        <div className="overlay">
+          <article>
+            <h2>Remplacer le match en cours ?</h2>
+            <p>La manche en cours ne pourra plus être reprise.</p>
+            <button
+              className="primary wide"
+              onClick={() => start(pending, true)}
+            >
+              Commencer
+            </button>
+            <button className="wide" onClick={() => ask(null)}>
+              Annuler
+            </button>
           </article>
         </div>
       )}
-    </>
+    </div>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+const root = createRoot(document.getElementById("root")!);
+restore()
+  .then((data) => root.render(<App data={data} failed={false} />))
+  .catch(() => root.render(<App data={migrate()} failed />));
+if (
+  import.meta.env.PROD &&
+  location.protocol !== "file:" &&
+  "serviceWorker" in navigator
+)
+  navigator.serviceWorker.register("./sw.js");

@@ -97,6 +97,8 @@ type Props = {
   s: number;
   flip: boolean;
   sel: number | null;
+  speed?: number;
+  edit?: boolean;
   legal: Move[];
   hint: Move[];
   roll: number[];
@@ -105,6 +107,8 @@ type Props = {
   click: (i: number) => void;
 };
 export function Board({
+  speed = 1,
+  edit = false,
   moves,
   p,
   s,
@@ -174,15 +178,15 @@ export function Board({
         };
       });
       const anim = node.animate(frames, {
-        duration,
-        delay,
+        duration: duration / speed,
+        delay: delay / speed,
         fill: "both",
         easing: "cubic-bezier(.27,.02,.22,1)",
       });
       const dest = root.querySelector('[data-top="' + to + '"]');
       if (to >= 0 && Math.abs(p[to]) <= 5)
         dest?.animate([{ opacity: 0 }, { opacity: 0 }], {
-          duration: duration + delay,
+          duration: (duration + delay) / speed,
         });
       anim.onfinish = () => node.remove();
     }
@@ -229,7 +233,9 @@ export function Board({
       Math.abs(x - 450) < 24
         ? y < 75 || y > 605
           ? -1
-          : bar(s)
+          : edit
+            ? bar(y < 340 ? view : -view)
+            : bar(s)
         : point(y < 340 ? 13 + col : 12 - col, view),
       x,
       y,
@@ -237,7 +243,10 @@ export function Board({
   }
   const dest = (i: number) => legal.some((m) => m.a === sel && m.b === i);
   return (
-    <div className="board relative">
+    <div
+      className="board relative"
+      style={{ "--speed": speed } as React.CSSProperties}
+    >
       <svg
         viewBox="0 0 900 680"
         ref={svg}

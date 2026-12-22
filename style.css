@@ -189,7 +189,7 @@ small,
 .toss {
   --size: 5.35cqw;
   --angle: -11deg;
-  --time: 590ms;
+  --time: calc(590ms / var(--speed));
   width: var(--size);
   height: var(--size);
   rotate: var(--angle);
@@ -198,7 +198,7 @@ small,
 }
 .toss + .toss {
   --angle: 13deg;
-  --time: 655ms;
+  --time: calc(655ms / var(--speed));
 }
 .toss::before {
   content: "";

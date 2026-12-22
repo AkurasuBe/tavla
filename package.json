@@ -1,1 +1,30 @@
-{"name":"tavla","private":true,"type":"module","scripts":{"dev":"vite","build":"tsc && vite build","test":"node --test test.mjs"},"dependencies":{"lucide-react":"^0.515.0","react":"^19.1.0","react-dom":"^19.1.0"},"devDependencies":{"@tailwindcss/vite":"^4","@types/react":"^19","@types/react-dom":"^19","playwright-core":"^1.55","prettier":"^3.10.3","tailwindcss":"^4","typescript":"^5.8","vite":"^7","vite-plugin-singlefile":"^2.3"}}
+{
+  "name": "tavla",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc && vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "idb": "^8.0.4",
+    "lucide-react": "^0.515.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "recharts": "^3.11.3"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "playwright-core": "^1.55",
+    "prettier": "^3.10.3",
+    "tailwindcss": "^4",
+    "typescript": "^5.8",
+    "vite": "^7",
+    "vite-plugin-pwa": "^2.0.0",
+    "vite-plugin-singlefile": "^2.3",
+    "vitest": "^4.1.12"
+  }
+}
